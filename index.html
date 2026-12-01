@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+  <meta name="theme-color" content="#0f2744">
+  <title>Baropodometría Plantar ESP32 | Unitree G1</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="js/chart.min.js"></script>
+</head>
+<body>
+
+  <!-- ENCABEZADO -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+          </svg>
+        </div>
+        <div>
+          <h1>Baropodometría Plantar ESP32</h1>
+          <p class="subtitle">Robot Unitree G1 · 3 Sensores FSR-402 (Antepié, Mediopié, Talón)</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div class="status-pill" id="connectionPill" role="status" aria-live="polite">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Desconectado</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnHelp" title="Guía rápida de conexión">
+          ? Guía
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- AVISO DE COMPATIBILIDAD WEB BLUETOOTH (solo visible si el navegador no lo soporta) -->
+    <div class="alert-banner alert-warning hidden" id="bleWarning">
+      <strong>Nota sobre Web Bluetooth:</strong>
+      <span id="bleWarningText">
+        Tu navegador actual no soporta Bluetooth directo. En <strong>laptop o Android</strong> abre esta página con <strong>Google Chrome o Microsoft Edge</strong>. En <strong>iPhone (iOS)</strong> ábrela usando la app gratuita <strong>Bluefy</strong>. Aún puedes cargar un CSV o usar el modo Demo.
+      </span>
+    </div>
+
+    <!-- PASO 1: CONEXIÓN BLUETOOTH Y LECTURA EN VIVO -->
+    <section class="card" aria-labelledby="step1Title">
+      <div class="card-header">
+        <div class="step-heading">
+          <span class="step-badge">1</span>
+          <div>
+            <h2 id="step1Title">Conexión Bluetooth (ESP32)</h2>
+            <p class="card-desc">Conecta la plantilla alimentada a batería por Bluetooth BLE (sin puertos COM).</p>
+          </div>
+        </div>
+        <div class="rate-chip" id="rateChip">0 Hz</div>
+      </div>
+
+      <div class="button-row">
+        <button type="button" class="btn btn-primary btn-lg" id="btnConnectBLE">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"></polyline>
+          </svg>
+          Conectar Bluetooth
+        </button>
+
+        <button type="button" class="btn btn-outline-danger btn-lg hidden" id="btnDisconnectBLE">
+          Desconectar Bluetooth
+        </button>
+
+        <button type="button" class="btn btn-secondary" id="btnDemoMode" title="Simular pisadas sin ESP32 conectado">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          Probar sin ESP32 (Demo)
+        </button>
+      </div>
+
+      <!-- Lecturas ADC en tiempo real -->
+      <div class="live-sensors-grid" aria-label="Lecturas ADC en vivo">
+        <div class="sensor-tile sensor-antepie">
+          <div class="sensor-top">
+            <span class="sensor-name">Antepié (S9)</span>
+            <span class="sensor-pin">GPIO 33</span>
+          </div>
+          <div class="sensor-value-row">
+            <span class="sensor-val" id="liveS9">0</span>
+            <span class="sensor-unit">ADC</span>
+          </div>
+          <div class="sensor-bar"><div class="sensor-bar-fill" id="barLiveS9"></div></div>
+        </div>
+
+        <div class="sensor-tile sensor-mediopie">
+          <div class="sensor-top">
+            <span class="sensor-name">Mediopié (S11)</span>
+            <span class="sensor-pin">GPIO 34</span>
+          </div>
+          <div class="sensor-value-row">
+            <span class="sensor-val" id="liveS11">0</span>
+            <span class="sensor-unit">ADC</span>
+          </div>
+          <div class="sensor-bar"><div class="sensor-bar-fill" id="barLiveS11"></div></div>
+        </div>
+
+        <div class="sensor-tile sensor-talon">
+          <div class="sensor-top">
+            <span class="sensor-name">Talón (S13)</span>
+            <span class="sensor-pin">GPIO 35</span>
+          </div>
+          <div class="sensor-value-row">
+            <span class="sensor-val" id="liveS13">0</span>
+            <span class="sensor-unit">ADC</span>
+          </div>
+          <div class="sensor-bar"><div class="sensor-bar-fill" id="barLiveS13"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PASO 2: CAPTURA DE DATOS Y GUARDADO EN CSV -->
+    <section class="card" aria-labelledby="step2Title">
+      <div class="card-header">
+        <div class="step-heading">
+          <span class="step-badge">2</span>
+          <div>
+            <h2 id="step2Title">Captura de Datos y Guardado CSV</h2>
+            <p class="card-desc">Inicia la captura cuando el robot comience a pisar; al detener se guardará automáticamente el archivo CSV.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="capture-controls">
+        <button type="button" class="btn btn-success btn-lg" id="btnStartCapture" disabled>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="12" r="7"></circle>
+          </svg>
+          Empezar captura de datos
+        </button>
+
+        <button type="button" class="btn btn-danger btn-lg" id="btnStopCapture" disabled>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="6" y="6" width="12" height="12" rx="2"></rect>
+          </svg>
+          Detener y guardar CSV
+        </button>
+      </div>
+
+      <!-- Indicador activo de grabación -->
+      <div class="recording-banner hidden" id="recordingBanner" role="status" aria-live="polite">
+        <div class="rec-left">
+          <span class="rec-dot"></span>
+          <strong>Capturando datos...</strong>
+        </div>
+        <div class="rec-stats">
+          <span>Tiempo: <strong id="recTimer">00:00.0</strong></span>
+          <span>Muestras: <strong id="recSamples">0</strong></span>
+        </div>
+      </div>
+
+      <!-- Estado del CSV activo / Cargar CSV existente -->
+      <div class="csv-bar">
+        <div class="csv-info" id="csvInfo">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+          <span id="csvStatusText">Aún no hay ningún CSV capturado o cargado.</span>
+        </div>
+
+        <div class="csv-actions">
+          <button type="button" class="btn btn-secondary btn-sm hidden" id="btnDownloadCsvAgain">
+            Descargar CSV
+          </button>
+          <label class="btn btn-secondary btn-sm file-btn">
+            Cargar CSV existente
+            <input type="file" id="csvFileInput" accept=".csv,text/csv">
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- PASO 3: BOTONES DE GENERACIÓN DE GRÁFICA Y MAPA DE CALOR -->
+    <section class="card" aria-labelledby="step3Title">
+      <div class="card-header">
+        <div class="step-heading">
+          <span class="step-badge">3</span>
+          <div>
+            <h2 id="step3Title">Visualización y Análisis del CSV</h2>
+            <p class="card-desc">Genera las curvas de presión-tiempo y el mapa de calor plantar a partir del CSV guardado o cargado.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="analysis-buttons">
+        <button type="button" class="btn btn-analysis btn-analysis-chart" id="btnGenChart" disabled>
+          <div class="btn-icon-box">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 3v18h18"></path>
+              <path d="M18.7 8l-5.1 5.2-2.8-2.7L7 14.3"></path>
+            </svg>
+          </div>
+          <div class="btn-text-col">
+            <span class="btn-main-label">1. Generar gráfica: Curvas de Presión-Tiempo</span>
+            <span class="btn-sub-label">Evolución temporal de Antepié (S9), Mediopié (S11) y Talón (S13)</span>
+          </div>
+        </button>
+
+        <button type="button" class="btn btn-analysis btn-analysis-heat" id="btnGenHeatmap" disabled>
+          <div class="btn-icon-box">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2c-3 0-5 2.5-5 6 0 2.6 1 5.2 1.2 7.2.2 2.2-.7 3.8 0 5.3.7 1.4 2.2 1.5 3.3 1.5 2 0 3.5-1.3 3.5-3.4 0-1.6-.6-3.1-.4-4.8.2-1.8 1.4-3.7 1.4-6.3C16 4.4 14.4 2 12 2z"></path>
+            </svg>
+          </div>
+          <div class="btn-text-col">
+            <span class="btn-main-label">2. Generar mapa de calor del pie</span>
+            <span class="btn-sub-label">Distribución baropodométrica por color sobre la forma del pie</span>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- PANEL RESULTADO 1: CURVAS PRESIÓN - TIEMPO -->
+    <section class="card result-panel hidden" id="chartSection" aria-labelledby="chartPanelTitle">
+      <div class="card-header wrap-header">
+        <div>
+          <h2 id="chartPanelTitle">Curvas de Presión - Tiempo</h2>
+          <p class="card-desc" id="chartSubtitle">Valores ADC capturados por los 3 sensores FSR-402</p>
+        </div>
+        <div class="panel-tools">
+          <label class="toggle-control" title="Aplica filtro pasabajo Butterworth de 2.º orden (fc = 10 Hz) para suavizar vibraciones del robot">
+            <input type="checkbox" id="chkButterworth">
+            <span>Filtro Butterworth (10 Hz)</span>
+          </label>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnExportChart">
+            Guardar PNG
+          </button>
+        </div>
+      </div>
+
+      <div class="chart-wrapper">
+        <canvas id="pressureChart"></canvas>
+      </div>
+
+      <!-- Resumen cuantitativo -->
+      <div class="stats-grid" id="chartStatsGrid">
+        <div class="stat-box stat-antepie">
+          <span class="stat-label">Antepié (S9)</span>
+          <strong class="stat-num" id="statPeakS9">--</strong>
+          <span class="stat-meta" id="statMetaS9">Prom: -- · Carga: --%</span>
+        </div>
+        <div class="stat-box stat-mediopie">
+          <span class="stat-label">Mediopié (S11)</span>
+          <strong class="stat-num" id="statPeakS11">--</strong>
+          <span class="stat-meta" id="statMetaS11">Prom: -- · Carga: --%</span>
+        </div>
+        <div class="stat-box stat-talon">
+          <span class="stat-label">Talón (S13)</span>
+          <strong class="stat-num" id="statPeakS13">--</strong>
+          <span class="stat-meta" id="statMetaS13">Prom: -- · Carga: --%</span>
+        </div>
+        <div class="stat-box stat-summary">
+          <span class="stat-label">Resumen del CSV</span>
+          <strong class="stat-num" id="statDuration">-- s</strong>
+          <span class="stat-meta" id="statMetaTotal">-- muestras</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- PANEL RESULTADO 2: MAPA DE CALOR PLANTAR -->
+    <section class="card result-panel hidden" id="heatmapSection" aria-labelledby="heatmapPanelTitle">
+      <div class="card-header wrap-header">
+        <div>
+          <h2 id="heatmapPanelTitle">Mapa de Calor Plantar (Forma de Pie)</h2>
+          <p class="card-desc" id="heatmapSubtitle">Intensidad térmica según el valor ADC capturado en cada zona</p>
+        </div>
+        <div class="panel-tools">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnExportHeatmap">
+            Guardar PNG
+          </button>
+        </div>
+      </div>
+
+      <!-- Selector de modo del mapa de calor -->
+      <div class="mode-tabs" role="tablist" aria-label="Modo de visualización del mapa de calor">
+        <button type="button" class="mode-tab active" data-mode="peak">Pico máximo</button>
+        <button type="button" class="mode-tab" data-mode="midstance">Apoyo completo</button>
+        <button type="button" class="mode-tab" data-mode="average">Promedio activo</button>
+        <button type="button" class="mode-tab" data-mode="playback">Reproducir pisada</button>
+      </div>
+
+      <!-- Controles de reproducción temporal (solo visibles en modo playback) -->
+      <div class="playback-bar hidden" id="playbackBar">
+        <button type="button" class="btn btn-primary btn-sm" id="btnPlayPause">Reproducir</button>
+        <input type="range" id="timeSlider" min="0" max="100" value="0" aria-label="Instante de la pisada">
+        <span class="playback-time" id="playbackTimeLabel">0.00 s</span>
+      </div>
+
+      <div class="heatmap-layout">
+        <div class="foot-canvas-stage">
+          <canvas id="footHeatmapCanvas" width="380" height="560"></canvas>
+        </div>
+
+        <div class="heatmap-side-info">
+          <h3>Lectura por Zona del Pie</h3>
+          <div class="zone-cards">
+            <div class="zone-card zone-antepie">
+              <div class="zone-dot"></div>
+              <div class="zone-text">
+                <span class="zone-title">Antepié (S9 · Pin 33)</span>
+                <span class="zone-sub">Metatarso / Despegue</span>
+              </div>
+              <div class="zone-reading">
+                <strong id="hmValS9">0</strong>
+                <span id="hmPctS9">0%</span>
+              </div>
+            </div>
+
+            <div class="zone-card zone-mediopie">
+              <div class="zone-dot"></div>
+              <div class="zone-text">
+                <span class="zone-title">Mediopié (S11 · Pin 34)</span>
+                <span class="zone-sub">Arco longitudinal / Istmo</span>
+              </div>
+              <div class="zone-reading">
+                <strong id="hmValS11">0</strong>
+                <span id="hmPctS11">0%</span>
+              </div>
+            </div>
+
+            <div class="zone-card zone-talon">
+              <div class="zone-dot"></div>
+              <div class="zone-text">
+                <span class="zone-title">Talón (S13 · Pin 35)</span>
+                <span class="zone-sub">Calcáneo / Impacto inicial</span>
+              </div>
+              <div class="zone-reading">
+                <strong id="hmValS13">0</strong>
+                <span id="hmPctS13">0%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Centro de presión -->
+          <div class="cop-box">
+            <div class="cop-header">
+              <span>Centro de Presión Longitudinal (CoP<sub>y</sub>)</span>
+              <strong id="hmCopValue">--</strong>
+            </div>
+            <p class="cop-note" id="hmCopNote">Calculado a partir del equilibrio de carga entre Talón, Mediopié y Antepié.</p>
+          </div>
+
+          <!-- Escala térmica -->
+          <div class="thermal-legend">
+            <div class="legend-title">Escala de Intensidad (ADC)</div>
+            <div class="thermal-gradient"></div>
+            <div class="thermal-ticks" id="thermalTicks">
+              <span>0</span>
+              <span>1024</span>
+              <span>2048</span>
+              <span>3072</span>
+              <span>4095</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="app-footer">
+    Proyecto Biomédico 1 · Robot Antropomorfo Unitree G1 · Mariana Silva &amp; Ariadna Espinoza
+  </footer>
+
+  <!-- MODAL DE GUÍA RÁPIDA -->
+  <div class="modal-backdrop hidden" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="helpTitle">Guía rápida: Laptop y Celular</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseHelp" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="modal-body">
+        <ol class="guide-list">
+          <li><strong>Sube el código una sola vez al ESP32:</strong> abre <code>esp32_fsr_ble/esp32_fsr_ble.ino</code> en Arduino IDE y cárgalo por USB. Luego desconecta el cable y alimenta el ESP32 con la pila 18650.</li>
+          <li><strong>Conecta por Bluetooth:</strong> pulsa <em>Conectar Bluetooth</em> y elige <strong>ESP32_PresionPlantar</strong> (no necesitas configurar puertos COM).</li>
+          <li><strong>Captura y guarda:</strong> pulsa <em>Empezar captura de datos</em> antes de que camine el robot. Al terminar, pulsa <em>Detener y guardar CSV</em> para descargar el archivo.</li>
+          <li><strong>Genera tus resultados:</strong> usa los botones <em>1. Generar gráfica</em> y <em>2. Generar mapa de calor del pie</em>. Puedes descargar ambas imágenes en PNG.</li>
+        </ol>
+        <div class="guide-tip">
+          <strong>Uso en celular:</strong>
+          <ul>
+            <li><strong>Android:</strong> abre la interfaz en <strong>Google Chrome</strong> (sobre HTTPS).</li>
+            <li><strong>iPhone (iOS):</strong> abre el mismo enlace en la app gratuita <strong>Bluefy</strong>.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST DE NOTIFICACIONES -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/heatmap.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

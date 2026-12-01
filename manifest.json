@@ -1,0 +1,9 @@
+{
+  "name": "Baropodometría Plantar ESP32 - Unitree G1",
+  "short_name": "FSR Plantar",
+  "description": "Captura Bluetooth BLE de sensores FSR-402, exportación CSV, curvas presión-tiempo y mapa de calor plantar.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f4f7fb",
+  "theme_color": "#0f2744"
+}
