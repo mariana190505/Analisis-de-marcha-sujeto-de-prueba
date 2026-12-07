@@ -2430,9 +2430,10 @@ window.FootHeatmapRenderer = FootHeatmapRenderer;
     const fs = estimateSamplingRate(rows);
     const applyFilter = el.chkButterworth.checked;
 
-    let s9Arr = rows.map((r) => r.s9);
-    let s11Arr = rows.map((r) => r.s11);
-    let s13Arr = rows.map((r) => r.s13);
+    const scaleTo1000 = (val) => Math.max(0, Math.min(1000, Math.round((val / ds.maxAdc) * 1000)));
+    let s9Arr = rows.map((r) => scaleTo1000(r.s9));
+    let s11Arr = rows.map((r) => scaleTo1000(r.s11));
+    let s13Arr = rows.map((r) => scaleTo1000(r.s13));
 
     if (applyFilter) {
       s9Arr = butterworthLowPassZeroPhase(s9Arr, fs, 10);
@@ -2468,7 +2469,7 @@ window.FootHeatmapRenderer = FootHeatmapRenderer;
     el.statDuration.textContent = `${durS} s`;
     el.statMetaTotal.textContent = `${rows.length} muestras (~${Math.round(fs)} Hz)`;
 
-    el.chartSubtitle.textContent = `${ds.filename} · ${applyFilter ? 'Señal filtrada (Butterworth 2.º orden, 10 Hz)' : 'Señal ADC cruda (0 - ' + ds.maxAdc + ')'}`;
+    el.chartSubtitle.textContent = `${ds.filename} · ${applyFilter ? 'Señal filtrada Butterworth 10 Hz (escala 0 - 1000)' : 'Señal ADC escalada (0 - 1000)'}`;
 
     // Submuestreo suave solo si hay demasiados puntos para mantener fluidez en celular
     const stride = Math.max(1, Math.floor(rows.length / 1500));
@@ -2557,9 +2558,10 @@ window.FootHeatmapRenderer = FootHeatmapRenderer;
             ticks: { maxTicksLimit: 10 }
           },
           y: {
-            title: { display: true, text: `Presión (Valor ADC 0 - ${ds.maxAdc})`, font: { weight: '600' } },
+            title: { display: true, text: 'Presión (ADC escala 0 - 1000)', font: { weight: '600' } },
             min: 0,
-            suggestedMax: ds.maxAdc
+            max: 1000,
+            ticks: { stepSize: 200 }
           }
         }
       },
