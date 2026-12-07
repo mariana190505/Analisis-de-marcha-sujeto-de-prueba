@@ -1251,6 +1251,16 @@ body {
           <p class="card-desc" id="chartSubtitle">Valores ADC capturados por los 3 sensores FSR-402</p>
         </div>
         <div class="panel-tools">
+          <label class="toggle-control" title="Escala vertical del eje Y (ADC)">
+            <span>Escala Y:</span>
+            <select id="yScaleSelect" style="border:none;background:transparent;font:inherit;font-weight:700;color:var(--navy);cursor:pointer;outline:none;">
+              <option value="200" selected>0 – 200</option>
+              <option value="500">0 – 500</option>
+              <option value="1000">0 – 1000</option>
+              <option value="4095">0 – 4095</option>
+              <option value="auto">Automática</option>
+            </select>
+          </label>
           <label class="toggle-control" title="Aplica filtro pasabajo Butterworth de 2.º orden (fc = 10 Hz) para suavizar vibraciones del robot">
             <input type="checkbox" id="chkButterworth">
             <span>Filtro Butterworth (10 Hz)</span>
@@ -1897,6 +1907,7 @@ window.FootHeatmapRenderer = FootHeatmapRenderer;
 
     chartSection: document.getElementById('chartSection'),
     chartSubtitle: document.getElementById('chartSubtitle'),
+    yScaleSelect: document.getElementById('yScaleSelect'),
     chkButterworth: document.getElementById('chkButterworth'),
     btnExportChart: document.getElementById('btnExportChart'),
     statPeakS9: document.getElementById('statPeakS9'),
@@ -2430,10 +2441,9 @@ window.FootHeatmapRenderer = FootHeatmapRenderer;
     const fs = estimateSamplingRate(rows);
     const applyFilter = el.chkButterworth.checked;
 
-    const scaleTo1000 = (val) => Math.max(0, Math.min(1000, Math.round((val / ds.maxAdc) * 1000)));
-    let s9Arr = rows.map((r) => scaleTo1000(r.s9));
-    let s11Arr = rows.map((r) => scaleTo1000(r.s11));
-    let s13Arr = rows.map((r) => scaleTo1000(r.s13));
+    let s9Arr = rows.map((r) => r.s9);
+    let s11Arr = rows.map((r) => r.s11);
+    let s13Arr = rows.map((r) => r.s13);
 
     if (applyFilter) {
       s9Arr = butterworthLowPassZeroPhase(s9Arr, fs, 10);
@@ -2469,7 +2479,9 @@ window.FootHeatmapRenderer = FootHeatmapRenderer;
     el.statDuration.textContent = `${durS} s`;
     el.statMetaTotal.textContent = `${rows.length} muestras (~${Math.round(fs)} Hz)`;
 
-    el.chartSubtitle.textContent = `${ds.filename} · ${applyFilter ? 'Señal filtrada Butterworth 10 Hz (escala 0 - 1000)' : 'Señal ADC escalada (0 - 1000)'}`;
+    const scaleMode = el.yScaleSelect ? el.yScaleSelect.value : '200';
+    const scaleLabel = scaleMode === 'auto' ? 'escala automática' : `escala 0 - ${scaleMode}`;
+    el.chartSubtitle.textContent = `${ds.filename} · ${applyFilter ? 'Señal filtrada Butterworth 10 Hz' : 'Señal ADC'} (${scaleLabel})`;
 
     // Submuestreo suave solo si hay demasiados puntos para mantener fluidez en celular
     const stride = Math.max(1, Math.floor(rows.length / 1500));
@@ -2557,12 +2569,18 @@ window.FootHeatmapRenderer = FootHeatmapRenderer;
             title: { display: true, text: 'Tiempo (s)', font: { weight: '600' } },
             ticks: { maxTicksLimit: 10 }
           },
-          y: {
-            title: { display: true, text: 'Presión (ADC escala 0 - 1000)', font: { weight: '600' } },
-            min: 0,
-            max: 1000,
-            ticks: { stepSize: 200 }
-          }
+          y: (() => {
+            const yCfg = {
+              title: { display: true, text: scaleMode === 'auto' ? 'Presión (Valor ADC)' : `Presión (ADC escala 0 - ${scaleMode})`, font: { weight: '600' } },
+              min: 0
+            };
+            if (scaleMode !== 'auto') {
+              const yMax = parseInt(scaleMode, 10) || 200;
+              yCfg.max = yMax;
+              yCfg.ticks = { stepSize: Math.round(yMax / 5) };
+            }
+            return yCfg;
+          })()
         }
       },
       plugins: [whiteBgPlugin]
@@ -2749,6 +2767,13 @@ window.FootHeatmapRenderer = FootHeatmapRenderer;
   el.csvFileInput.addEventListener('change', handleCsvFileUpload);
 
   el.btnGenChart.addEventListener('click', generatePressureChart);
+  if (el.yScaleSelect) {
+    el.yScaleSelect.addEventListener('change', () => {
+      if (!el.chartSection.classList.contains('hidden')) {
+        generatePressureChart();
+      }
+    });
+  }
   el.chkButterworth.addEventListener('change', () => {
     if (!el.chartSection.classList.contains('hidden')) {
       generatePressureChart();
